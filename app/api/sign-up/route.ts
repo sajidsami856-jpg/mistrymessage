@@ -2,8 +2,8 @@ import dbConnect from "@/app/lib/dbConnect"
 import UserModel from "@/app/model/User"
 import bcrypt from "bcryptjs"
 import { sendVerificationEmail } from "@/app/helpers/sendVerificationEmail"
-import { success } from "zod";
-import { verify } from "crypto";
+// import { success } from "zod";
+// import { verify } from "crypto";
 
 export async function POST(request : Request){
     await dbConnect();
@@ -35,10 +35,11 @@ export async function POST(request : Request){
                 existingUserByEmail.password=hashedPassword;
                 existingUserByEmail.verifyCode=verifyCode;
                 existingUserByEmail.verifyCodeExpiry=new Date(Date.now()+3600000)
+                await existingUserByEmail.save();
             } 
         }else{
             const hashedPassword=await bcrypt.hash(password,10)
-            return Response.json({success:true})
+            Response.json({success:true})
             const expiryDate =new Date();
             expiryDate.setHours(expiryDate.getHours()+1)
             const newUser=new UserModel({
@@ -60,11 +61,13 @@ export async function POST(request : Request){
                 username,
                 verifyCode
         )
-        if(!emailResponse.success){
+        if(emailResponse.success){
             return Response.json({
                 success:true,
-                messgae:"user registered successfully.please verify your email"
-            },{status:201})
+                message:"user registered successfully.please verify your email"
+            },{status:500})
+        }else{
+            return {status:201}
         }
         return Response.json({
             success:false,
