@@ -1,88 +1,90 @@
-import dbConnect from "@/app/lib/dbConnect"
-import UserModel from "@/app/model/User"
-import bcrypt from "bcryptjs"
-import { sendVerificationEmail } from "@/app/helpers/sendVerificationEmail"
-// import { success } from "zod";
+import { sendVerificationEmail } from "@/app/helpers/sendVerificationEmail";
+import dbConnect from "@/app/lib/dbConnect";
+import UserModel from "@/app/model/User";
+import { signUpSchema } from "@/app/schemas/signUpSchema";
+import bcrypt from "bcryptjs";
 // import { verify } from "crypto";
+// import { success } from "zod";
 
-export async function POST(request : Request){
+export const POST=async (request:Request)=>{
+    const body = await request.json();
+    const result =signUpSchema.safeParse(body);
+    if(!result.success){
+        return Response.json({
+            success:false,
+            message:result.error.issues[0].message
+        },{
+            status:400
+        })
+    }
+    const {email,username,password}= result.data;
     await dbConnect();
     try{
-        const {username,email,password}=await request.json()
-        const existingUserVerifiedByUsername= await UserModel.findOne({
+        const isUsernameExists= await UserModel.findOne({
             username,
             isVerified:true,
         })
-        if(existingUserVerifiedByUsername){
+        if(isUsernameExists){
             return Response.json({
                 success:false,
-                message:"username already exists"
+                message:"username must be unique",
             },{
                 status:400
             })
         }
-
-        const existingUserByEmail=await UserModel.findOne({email})
-        const verifyCode = Math.floor(10000+Math.random()*900).toString()
-        if(existingUserByEmail){
-            if(existingUserByEmail.isVerified){
+        const userExistsByEmail =await UserModel.findOne({email});
+        const verifyCode=Math.floor(100000+ Math.random()*900000).toString();
+        const verifyCodeExpiry =new Date(Date.now()+3600000);
+        const hashedPassword=await bcrypt.hash(password,10);
+        if(userExistsByEmail){
+            if(userExistsByEmail.isVerified){
                 return Response.json({
                     success:false,
                     message:"email already exists"
-                },{status:400})
-            }else{
-                const hashedPassword=await bcrypt.hash(password,10)
-                existingUserByEmail.password=hashedPassword;
-                existingUserByEmail.verifyCode=verifyCode;
-                existingUserByEmail.verifyCodeExpiry=new Date(Date.now()+3600000)
-                await existingUserByEmail.save();
-            } 
+                },{
+                    status:400,
+                })
+            }
+            userExistsByEmail.password=hashedPassword;
+            userExistsByEmail.verifyCode=verifyCode;
+            userExistsByEmail.verifyCodeExpiry=verifyCodeExpiry;
+            await userExistsByEmail.save();
         }else{
-            const hashedPassword=await bcrypt.hash(password,10)
-            Response.json({success:true})
-            const expiryDate =new Date();
-            expiryDate.setHours(expiryDate.getHours()+1)
             const newUser=new UserModel({
                 username,
                 email,
                 password:hashedPassword,
                 verifyCode,
-                verifyCodeExpiry:expiryDate,
+                verifyCodeExpiry,
                 isVerified:false,
-                isAcceptingMessage:true,
+                isAcceptingMessages:true,
                 message:[],
             })
-            await newUser.save()
+            await newUser.save();
         }
-
-        //send verification email
-        const emailResponse=await sendVerificationEmail(
-                email,
-                username,
-                verifyCode
-        )
-        if(emailResponse.success){
-            return Response.json({
-                success:true,
-                message:"user registered successfully.please verify your email"
-            },{status:500})
-        }else{
-            return {status:201}
-        }
-        return Response.json({
-            success:false,
-            message:emailResponse.message,
-        },{status:500})
-
+        const emailOtpStatus=await sendVerificationEmail(email,username,verifyCode);
+            if(emailOtpStatus.success){
+                return Response.json({
+                    success:true,
+                    message:"verification code sent successfully"
+                },{
+                    status:200
+                })
+            }else{
+                return Response.json({
+                    success:false,
+                    message:"failed to send verificaion email",
+                },{
+                    status:500,
+                })
+            }
     }catch(error){
-        console.error("Error registering user",error);
+        console.error("error registering user",error)
         return Response.json({
             success:false,
-            message:"Error registering user",
-        },
-        {
+            message:"error registering user",
+        },{
             status:500
-        }
-    )
+        })
     }
 }
